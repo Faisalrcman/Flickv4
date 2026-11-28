@@ -105,63 +105,83 @@ export default {
     const targetLanguage = cleanLang(body.targetLanguage, 'id');
 
     const model = env.GEMINI_MODEL || 'gemini-2.5-flash';
-    const geminiResponse = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-        model,
-      )}:generateContent`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': env.GEMINI_API_KEY,
-        },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-          contents: [
+    const requestBody = JSON.stringify({
+      systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+      contents: [
+        {
+          role: 'user',
+          parts: [
             {
-              role: 'user',
-              parts: [
-                {
-                  text: JSON.stringify({
-                    sourceLanguage,
-                    targetLanguage,
-                    count: cues.length,
-                    cues,
-                  }),
-                },
-              ],
+              text: JSON.stringify({
+                sourceLanguage,
+                targetLanguage,
+                count: cues.length,
+                cues,
+              }),
             },
           ],
-          generationConfig: {
-            temperature: 0.2,
-            maxOutputTokens: 8192,
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: 'ARRAY',
-              items: {
-                type: 'OBJECT',
-                properties: {
-                  index: { type: 'INTEGER' },
-                  text: { type: 'STRING' },
-                },
-                required: ['index', 'text'],
-              },
+        },
+      ],
+      generationConfig: {
+        temperature: 0.2,
+        maxOutputTokens: 8192,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: 'ARRAY',
+          items: {
+            type: 'OBJECT',
+            properties: {
+              index: { type: 'INTEGER' },
+              text: { type: 'STRING' },
             },
+            required: ['index', 'text'],
           },
-        }),
+        },
       },
-    );
+    });
 
-    if (!geminiResponse.ok) {
-      const detail = await geminiResponse.text().catch(() => '');
-      console.error('[translate] Gemini request failed', {
+    // Free tier occasionally returns 429/503 during demand spikes. Retry
+    // briefly so one transient batch does not discard the whole movie.
+    let geminiResponse: Response | undefined;
+    let failureDetail = '';
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      geminiResponse = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+          model,
+        )}:generateContent`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': env.GEMINI_API_KEY,
+          },
+          body: requestBody,
+        },
+      );
+      if (geminiResponse.ok) break;
+      failureDetail = await geminiResponse.text().catch(() => '');
+      const retryable =
+        geminiResponse.status === 429 ||
+        geminiResponse.status === 500 ||
+        geminiResponse.status === 503;
+      if (!retryable || attempt === 2) break;
+      console.warn('[translate] retrying Gemini', {
+        attempt: attempt + 1,
         status: geminiResponse.status,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt));
+    }
+
+    if (!geminiResponse || !geminiResponse.ok) {
+      const detail = failureDetail;
+      console.error('[translate] Gemini request failed', {
+        status: geminiResponse?.status ?? 0,
         model,
         cues: cues.length,
         detail: detail.slice(0, 500),
       });
       return json(
-        { error: `Gemini request failed (${geminiResponse.status})`, detail: detail.slice(0, 300) },
+        { error: `Gemini request failed (${geminiResponse?.status ?? 0})`, detail: detail.slice(0, 300) },
         502,
       );
     }
