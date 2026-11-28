@@ -27,6 +27,27 @@ export const WYZIE_SUBS_CONFIG = {
   TIMEOUT: 10000,
 } as const;
 
+/**
+ * OpenSubtitles.com REST API. Needs a free API key (Api-Key header) and a
+ * registered User-Agent string. Empty API key simply disables this provider.
+ */
+export const OPENSUBTITLES_CONFIG = {
+  BASE_URL: 'https://api.opensubtitles.com/api/v1',
+  API_KEY: process.env.EXPO_PUBLIC_OPENSUBTITLES_API_KEY?.trim() || '',
+  USER_AGENT:
+    process.env.EXPO_PUBLIC_OPENSUBTITLES_USER_AGENT?.trim() || 'Flickv4 2.3.4',
+  TIMEOUT: 10000,
+} as const;
+
+/**
+ * Indonesian translation fallback. This is a PUBLIC proxy URL only — the
+ * Gemini key lives in the Cloudflare Worker, never in this app bundle.
+ */
+export const TRANSLATION_CONFIG = {
+  PROXY_URL: process.env.EXPO_PUBLIC_TRANSLATION_PROXY_URL?.trim() || '',
+  TIMEOUT: 30000,
+} as const;
+
 // Public sample clip (not a secret). Falls back to the W3C-hosted Sintel
 // trailer — a small, fast, HTTPS MP4 that loads reliably across platforms —
 // if the env var isn't provided, so the player always has a valid source.
@@ -53,7 +74,7 @@ const DEFAULT_LIVE_TV_M3U_URL =
   'https://raw.githubusercontent.com/Harleythetech/IPHTV/main/ph.m3u';
 
 export const LIVE_TV_M3U_CONFIG = {
-  url: process.env.EXPO_PUBLIC_LIVE_TV_M3U_URL?.trim() || DEFAULT_LIVE_TV_M3U_URL,
+  url: process.env.EXPO_PUBLIC_LIVE_TV_M3U_URL || DEFAULT_LIVE_TV_M3U_URL,
   enabled: true,
 } as const;
 

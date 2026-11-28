@@ -54,7 +54,9 @@ export const DEFAULT_SUBTITLE_SETTINGS: SubtitleSettings = {
   backgroundOpacity: 0.6,
   bold: false,
   textShadow: true,
-  defaultLanguage: 'en',
+  // Indonesian-first build: real Indonesian tracks are preferred, and the
+  // hook falls back to Gemini-translated cues when none exists.
+  defaultLanguage: 'id',
   renderMode: 'component',
 };
 

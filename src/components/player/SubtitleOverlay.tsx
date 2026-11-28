@@ -1,6 +1,7 @@
 import { Box } from '@/components/ui/box';
 import { Text } from '@/components/ui/text';
 import { useSubtitleSettings } from '@/src/hooks/useSubtitleSettings';
+import { useTranslationStatus } from '@/src/hooks/useTranslationStatus';
 
 /** Compact caption size for Android activity-level PiP (shared with native). */
 export const PIP_SUBTITLE_FONT_SIZE = 2;
@@ -27,8 +28,15 @@ export const SubtitleOverlay = ({
   pipActive = false,
 }: SubtitleOverlayProps) => {
   const { settings } = useSubtitleSettings();
+  const { translating, error } = useTranslationStatus();
 
-  if (!text) return null;
+  const statusLabel = translating
+    ? 'Menerjemahkan subtitle…'
+    : error
+      ? 'Terjemahan gagal — subtitle asli digunakan'
+      : null;
+
+  if (!text && !statusLabel) return null;
 
   const bgAlpha = Math.round(settings.backgroundOpacity * 255)
     .toString(16)
@@ -54,23 +62,33 @@ export const SubtitleOverlay = ({
         className={`max-w-full rounded-md ${pipActive ? 'px-1.5 py-0.5' : 'px-3 py-1.5'}`}
         style={{ backgroundColor }}
       >
-        <Text
-          className="text-center"
-          style={{
-            color: settings.textColor,
-            fontSize,
-            fontWeight: settings.bold ? '700' : '400',
-            ...(settings.textShadow
-              ? {
-                  textShadowColor: 'rgba(0,0,0,0.85)',
-                  textShadowOffset: { width: 0, height: 1 },
-                  textShadowRadius: pipActive ? 1 : 3,
-                }
-              : null),
-          }}
-        >
-          {text}
-        </Text>
+        {!!statusLabel && (
+          <Text
+            className="text-center"
+            style={{ color: settings.textColor, fontSize: Math.max(11, fontSize - 6) }}
+          >
+            {statusLabel}
+          </Text>
+        )}
+        {!!text && (
+          <Text
+            className="text-center"
+            style={{
+              color: settings.textColor,
+              fontSize,
+              fontWeight: settings.bold ? '700' : '400',
+              ...(settings.textShadow
+                ? {
+                    textShadowColor: 'rgba(0,0,0,0.85)',
+                    textShadowOffset: { width: 0, height: 1 },
+                    textShadowRadius: pipActive ? 1 : 3,
+                  }
+                : null),
+            }}
+          >
+            {text}
+          </Text>
+        )}
       </Box>
     </Box>
   );

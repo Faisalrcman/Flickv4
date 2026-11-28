@@ -21,6 +21,7 @@ export const SUBTITLE_LANGUAGES: SubLanguage[] = [
   { code: 'zh', label: 'Chinese' },
   { code: 'ar', label: 'Arabic' },
   { code: 'hi', label: 'Hindi' },
+  { code: 'id', label: 'Indonesian' },
 ];
 
 export const getLanguageLabel = (code: string): string =>
@@ -29,6 +30,9 @@ export const getLanguageLabel = (code: string): string =>
 /** Best-effort ISO 639-1 from a human subtitle label (e.g. "English Hi"). */
 export const languageFromLabel = (label: string): string => {
   const lower = String(label || '').toLowerCase();
+  // OpenSubtitles/Vdrk labels can be "Indonesian", "Bahasa Indonesia", or
+  // simply "ID". Match those before the generic two-letter fallback.
+  if (/indonesian|bahasa\s*indonesia|\bid\b/.test(lower)) return 'id';
   const known = SUBTITLE_LANGUAGES.find(
     (l) => l.code && lower.includes(l.label.toLowerCase()),
   );
