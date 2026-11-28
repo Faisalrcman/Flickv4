@@ -23,6 +23,14 @@ import {
 } from './DownloadNotifier';
 import { serveLocalHls, stopLocalHlsServer } from './LocalDownloadServer';
 import { WyzieService } from './WyzieService';
+import { OpenSubtitlesService } from './OpenSubtitlesService';
+import { VdrkSubtitleService } from './VdrkSubtitleService';
+import { GeminiProxyService } from './GeminiProxyService';
+import {
+  cuesToWebVtt,
+  parseSubtitleText,
+  toWebVtt,
+} from '@/src/utils/subtitles';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -714,9 +722,11 @@ class DownloadServiceImpl {
   }
 
   /**
-   * Fetch the user's preferred Wyzie language and write it next to the video
-   * as `subs/{lang}.srt`. Never fails the job — offline video still works
-   * without captions.
+   * Fetch the user's preferred language and write it next to the video as
+   * `subs/{lang}.vtt`. Real provider tracks come first; for Indonesian we also
+   * reuse a previously translated track (or translate an English one) so the
+   * offline copy keeps the AI subtitles. Never fails the job — offline video
+   * still works without captions.
    */
   private async downloadDefaultSubtitle(
     id: string,
@@ -725,24 +735,129 @@ class DownloadServiceImpl {
     const job = this.jobs.get(id);
     if (!job) return;
 
+    type Candidate = {
+      id: string;
+      language?: string;
+      display: string;
+      url?: string;
+      localUri?: string;
+      isHearingImpaired?: boolean;
+    };
+    const readTrackText = async (track: Candidate): Promise<string> => {
+      if (track.localUri) return await new File(track.localUri).text();
+      if (track.url) return await WyzieService.fetchSubtitleText(track.url);
+      return '';
+    };
+
     try {
-      // Prefer WebVTT so offline native sidecars work on iOS (VTT-only) and
-      // Android; our cue parser also accepts VTT for App captions mode.
-      const results = await WyzieService.searchSubtitles({
-        tmdbId: job.item.id,
-        season: job.season,
-        episode: job.episode,
-        language,
-        format: 'vtt',
+      const lang = language.toLowerCase();
+      const isIndonesian = lang === 'id' || lang === 'ind';
+
+      // OpenSubtitles and Vdrk are only worth querying for the Indonesian
+      // fallback; other languages keep the original Wyzie-only behaviour.
+      const results = isIndonesian
+        ? await Promise.allSettled([
+            WyzieService.searchSubtitles({
+              tmdbId: job.item.id,
+              season: job.season,
+              episode: job.episode,
+              language,
+              format: 'vtt',
+            }),
+            OpenSubtitlesService.searchSubtitles({
+              tmdbId: job.item.id,
+              season: job.season,
+              episode: job.episode,
+            }),
+            VdrkSubtitleService.searchSubtitles({
+              tmdbId: job.item.id,
+              season: job.season,
+              episode: job.episode,
+            }),
+          ])
+        : await Promise.allSettled([
+            WyzieService.searchSubtitles({
+              tmdbId: job.item.id,
+              season: job.season,
+              episode: job.episode,
+              language,
+              format: 'vtt',
+            }),
+          ]);
+
+      const candidates: Candidate[] = [];
+      for (const result of results) {
+        if (result.status === 'fulfilled') {
+          candidates.push(...((result.value ?? []) as Candidate[]));
+        }
+      }
+
+      const matches = candidates.filter((track) => {
+        const trackLang = (track.language || '').toLowerCase();
+        return trackLang === lang || (isIndonesian && trackLang === 'id');
       });
-      if (!results.length) {
-        log('no Wyzie tracks for', id, language);
+      const track =
+        matches.find((candidate) => !candidate.isHearingImpaired) ??
+        matches[0];
+
+      let text = '';
+      let display = language;
+      let trackId = `auto:id:${job.item.id}`;
+      let hearingImpaired = false;
+
+      if (track) {
+        text = await readTrackText(track);
+        display = track.display;
+        trackId = track.id;
+        hearingImpaired = Boolean(track.isHearingImpaired);
+      } else if (isIndonesian) {
+        // No real Indonesian track. Prefer an already translated VTT from the
+        // playback cache, then fall back to translating an English track now.
+        const cacheDir = new Directory(Paths.cache, 'flick-native-subs');
+        if (cacheDir.exists) {
+          const prefix = `auto_id_${job.item.id}_${job.season ?? 0}_${
+            job.episode ?? 0
+          }_`
+            .replace(/[^a-zA-Z0-9._-]+/g, '_')
+            .slice(0, 80);
+          const cached = cacheDir
+            .list()
+            .filter(
+              (item): item is File =>
+                item instanceof File &&
+                item.name.startsWith(prefix) &&
+                !item.name.includes('_o'),
+            )
+            .sort(
+              (a, b) => (b.modificationTime ?? 0) - (a.modificationTime ?? 0),
+            )[0];
+          if (cached) text = await cached.text();
+        }
+
+        if (!text) {
+          const english = candidates.find((candidate) =>
+            ['en', 'eng'].includes((candidate.language || '').toLowerCase()),
+          );
+          if (english) {
+            const sourceCues = parseSubtitleText(await readTrackText(english));
+            if (sourceCues.length) {
+              const translated = await GeminiProxyService.translateCues({
+                cues: sourceCues,
+                sourceLanguage: 'en',
+                targetLanguage: 'id',
+              });
+              text = cuesToWebVtt(translated);
+            }
+          }
+        }
+        display = 'Indonesian (Auto)';
+      }
+
+      if (!text) {
+        log('no offline subtitle for', id, language);
         return;
       }
-      const track =
-        results.find((r) => !r.isHearingImpaired) ?? results[0];
 
-      const text = await WyzieService.fetchSubtitleText(track.url);
       const subsDirUri = `${job.localDir}/subs`;
       try {
         new Directory(subsDirUri).create({ intermediates: true });
@@ -754,14 +869,14 @@ class DownloadServiceImpl {
       const dest = new File(subsDirUri, fileName);
       if (dest.exists) dest.delete();
       dest.create();
-      dest.write(text);
+      dest.write(toWebVtt(text));
 
       const entry: LocalDownloadedSubtitle = {
-        id: track.id,
-        language: track.language || language,
-        display: track.display,
+        id: trackId,
+        language: track ? track.language || language : language,
+        display,
         localUri: dest.uri,
-        isHearingImpaired: track.isHearingImpaired,
+        isHearingImpaired: hearingImpaired,
       };
       this.updateJob(id, { subtitles: [entry] });
       log('wrote offline subtitle', id, dest.uri);
