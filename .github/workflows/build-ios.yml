@@ -95,6 +95,21 @@ jobs:
           cd ios
           mkdir -p Payload
           cp -r build/Flick.xcarchive/Products/Applications/*.app Payload/
+
+          # CocoaPods' embed phase skips ExpoModulesJSI when the archive is
+          # built unsigned, but the binary still links against
+          # @rpath/ExpoModulesJSI.framework/ExpoModulesJSI. Embed it explicitly.
+          JSI_SRC="../node_modules/expo-modules-jsi/apple/Products/ExpoModulesJSI.xcframework/ios-arm64/ExpoModulesJSI.framework"
+          if [ ! -f "$JSI_SRC/ExpoModulesJSI" ]; then
+            echo "ExpoModulesJSI.framework missing at $JSI_SRC" >&2
+            exit 1
+          fi
+          mkdir -p Payload/Flick.app/Frameworks
+          cp -R "$JSI_SRC" Payload/Flick.app/Frameworks/
+          test -f Payload/Flick.app/Frameworks/ExpoModulesJSI.framework/ExpoModulesJSI
+          echo "Embedded frameworks:"
+          ls -1 Payload/Flick.app/Frameworks
+
           zip -r "Flick-IDSubs-${APP_VERSION}.ipa" Payload
 
       - name: Upload IPA Artifact

@@ -47,6 +47,17 @@ fi
 
 mkdir -p "${OUT_DIR}/Payload"
 cp -R "$APP" "${OUT_DIR}/Payload/"
+
+# The unsigned CocoaPods embed phase can skip ExpoModulesJSI even though the
+# binary links against it. Embed the device slice explicitly.
+JSI_SRC="${ROOT}/node_modules/expo-modules-jsi/apple/Products/ExpoModulesJSI.xcframework/ios-arm64/ExpoModulesJSI.framework"
+if [ ! -f "${JSI_SRC}/ExpoModulesJSI" ]; then
+  echo "ExpoModulesJSI.framework missing at ${JSI_SRC}" >&2
+  exit 1
+fi
+mkdir -p "${OUT_DIR}/Payload/Flick.app/Frameworks"
+cp -R "$JSI_SRC" "${OUT_DIR}/Payload/Flick.app/Frameworks/"
+
 (
   cd "$OUT_DIR"
   zip -qry "Flick.ipa" Payload
