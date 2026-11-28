@@ -3,7 +3,7 @@ main = "index.ts"
 compatibility_date = "2026-01-01"
 
 [vars]
-GEMINI_MODEL = "gemini-2.5-flash"
+GEMINI_MODEL = "gemini-3.5-flash-lite"
 
 # GEMINI_API_KEY is NOT stored here. Set it with:
 #   wrangler secret put GEMINI_API_KEY

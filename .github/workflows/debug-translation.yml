@@ -1,0 +1,13 @@
+name: Debug translation proxy
+
+on: workflow_dispatch
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call translation proxy
+        run: |
+          curl -sS -i -X POST "https://flick-subtitle-translator.flick-subtitle-translator.workers.dev/translate" \
+            -H "Content-Type: application/json" \
+            --data '{"cues":["Hello world","See you tomorrow"],"sourceLanguage":"en","targetLanguage":"id"}'
