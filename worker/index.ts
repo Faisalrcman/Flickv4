@@ -29,7 +29,9 @@ const SYSTEM_PROMPT = `You are a subtitle translation engine. The user message i
 // Soft in-memory rate limit (per Worker isolate). It is not durable, but it
 // stops accidental loops from burning the paid Gemini key.
 const RATE_WINDOW_MS = 60 * 60 * 1000;
-const RATE_MAX = 60;
+// ~30 cues per batch, so ~40 requests for a full movie. 300/hour allows a
+// few movies while still stopping accidental runaway loops.
+const RATE_MAX = 300;
 const hits = new Map<string, { count: number; resetAt: number }>();
 
 const rateLimited = (ip: string): boolean => {

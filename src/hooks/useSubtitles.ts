@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { File } from 'expo-file-system';
+import { Directory, File, Paths } from 'expo-file-system';
 import { VdrkSubtitleService } from '@/src/services/VdrkSubtitleService';
 import { WyzieService, type WyzieSubtitle } from '@/src/services/WyzieService';
 import { OpenSubtitlesService } from '@/src/services/OpenSubtitlesService';
@@ -218,6 +218,28 @@ export const useSubtitles = ({
     ].join('|');
     if (translatedKeyRef.current === key) return;
     translatedKeyRef.current = key;
+
+    // Reuse a previous translation instead of paying for it again. The name
+    // matches `writeNativeVttCache`'s sanitization exactly.
+    const cacheKey = `auto_id_${tmdbId}_${season ?? 0}_${episode ?? 0}_${preferred.id}`;
+    const safeName =
+      cacheKey.replace(/[^a-zA-Z0-9._-]+/g, '_').slice(0, 80) || 'track';
+    const cachedFile = new File(
+      new Directory(Paths.cache, 'flick-native-subs'),
+      `${safeName}.vtt`,
+    );
+
+    if (cachedFile.exists) {
+      setTranslatedTrack({
+        id: `auto:id:${preferred.id}`,
+        language: 'id',
+        display: 'Indonesian (Auto)',
+        localUri: cachedFile.uri,
+      });
+      setTranslationStatus({ autoApplied: true, error: null });
+      return;
+    }
+
     const run = ++translationRunRef.current;
     setTranslating(true);
     setTranslationError(null);
@@ -234,7 +256,7 @@ export const useSubtitles = ({
         });
         if (translationRunRef.current !== run) return;
         const localUri = await writeNativeVttCache(
-          `auto_id_${tmdbId}_${season ?? 0}_${episode ?? 0}`,
+          cacheKey,
           cuesToWebVtt(translated),
           0,
         );
