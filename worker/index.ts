@@ -142,21 +142,28 @@ export default {
 
     if (!geminiResponse.ok) {
       const detail = await geminiResponse.text().catch(() => '');
+      console.error('[translate] Gemini request failed', {
+        status: geminiResponse.status,
+        model,
+        cues: cues.length,
+        detail: detail.slice(0, 500),
+      });
       return json(
         { error: `Gemini request failed (${geminiResponse.status})`, detail: detail.slice(0, 300) },
         502,
       );
     }
 
+    let rawText = '';
     try {
       const payload = (await geminiResponse.json()) as {
         candidates?: Array<{
           content?: { parts?: Array<{ text?: string }> };
         }>;
       };
-      const text = payload.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (!text) throw new Error('Empty Gemini response');
-      const translated = JSON.parse(text) as unknown;
+      rawText = payload.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
+      if (!rawText) throw new Error('Empty Gemini response');
+      const translated = JSON.parse(rawText) as unknown;
       if (
         !Array.isArray(translated) ||
         translated.length !== cues.length ||
@@ -165,7 +172,13 @@ export default {
         throw new Error('Unexpected Gemini output shape');
       }
       return json({ translated });
-    } catch {
+    } catch (error) {
+      console.error('[translate] Could not parse Gemini result', {
+        model,
+        cues: cues.length,
+        reason: error instanceof Error ? error.message : String(error),
+        raw: rawText.slice(0, 500),
+      });
       return json({ error: 'Could not parse translation result.' }, 502);
     }
   },

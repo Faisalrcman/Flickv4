@@ -1,0 +1,19 @@
+name: Debug translation proxy
+
+on: workflow_dispatch
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Simulate a full movie (12 batches x 30 cues)
+        run: |
+          for i in $(seq 1 12); do
+            body=$(python3 -c 'import json; print(json.dumps({"cues":["This is sample subtitle line number %d in a long movie." % n for n in range(1,31)],"sourceLanguage":"en","targetLanguage":"id"}))')
+            printf 'BATCH %s -> ' "$i"
+            curl -sS -o /tmp/resp.json -w '%{http_code}\n' -X POST \
+              "https://flick-subtitle-translator.flick-subtitle-translator.workers.dev/translate" \
+              -H "Content-Type: application/json" --data "$body"
+            head -c 300 /tmp/resp.json
+            printf '\n'
+          done
